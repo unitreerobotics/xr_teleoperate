@@ -36,7 +36,7 @@ class SharedMemoryManager:
                 self.shm_name = name
                 self.created = False
             except FileNotFoundError:
-                self.shm = shared_memory.SharedMemory(create=True, size=size)
+                self.shm = shared_memory.SharedMemory(name=name, create=True, size=size)
                 self.shm_name = self.shm.name
                 self.created = True
         else:
@@ -87,7 +87,7 @@ class SharedMemoryManager:
                 timestamp = int.from_bytes(self.shm.buf[0:4], 'little')
                 data_len = int.from_bytes(self.shm.buf[4:8], 'little')
                 
-                if data_len == 0:
+                if data_len == 0 or data_len > self.size - 8:
                     return None
                 
                 # read data
@@ -106,12 +106,14 @@ class SharedMemoryManager:
     
     def cleanup(self):
         """Clean up shared memory"""
-        if hasattr(self, 'shm') and self.shm:
-            self.shm.close()
+        if hasattr(self, 'shm') and self.shm is not None:
+            shm = self.shm
+            self.shm = None
+            shm.close()
             if self.created:
                 try:
-                    self.shm.unlink()
-                except:
+                    shm.unlink()
+                except FileNotFoundError:
                     pass
     
     def __del__(self):
@@ -178,10 +180,10 @@ class SimStateSubscriber:
                     msg = self.subscriber.Read()
                     if msg:
                         data = json.loads(msg.data)
+                        if self.shared_memory and data:
+                            self.shared_memory.write_data(data)
                     else:
                         logger_mp.warning("[SimStateSubscriber] Received None message")
-                    if self.shared_memory and data:
-                        self.shared_memory.write_data(data)
                 else:
                     logger_mp.error("[SimStateSubscriber] Subscriber is not initialized")
                 time.sleep(0.002)
@@ -199,6 +201,10 @@ class SimStateSubscriber:
         # wait for thread to finish
         if self.subscribe_thread:
             self.subscribe_thread.join(timeout=1.0)
+
+        if self.subscriber and hasattr(self.subscriber, 'Close'):
+            self.subscriber.Close()
+            self.subscriber = None
 
         if self.shared_memory:
             self.shared_memory.cleanup()
