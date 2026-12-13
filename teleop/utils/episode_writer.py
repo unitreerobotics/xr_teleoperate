@@ -162,25 +162,22 @@ class EpisodeWriter():
 
     def _process_item_data(self, item_data):
         idx = item_data['idx']
-        colors = item_data.get('colors', {})
-        depths = item_data.get('depths', {})
         audios = item_data.get('audios', {})
 
-        # Save images
-        if colors:
-            for idx_color, (color_key, color) in enumerate(colors.items()):
-                color_name = f'{str(idx).zfill(6)}_{color_key}.jpg'
-                if not cv2.imwrite(os.path.join(self.color_dir, color_name), color):
-                    logger_mp.info(f"Failed to save color image.")
-                item_data['colors'][color_key] = os.path.join('colors', color_name)
-
-        # Save depths
-        if depths:
-            for idx_depth, (depth_key, depth) in enumerate(depths.items()):
-                depth_name = f'{str(idx).zfill(6)}_{depth_key}.jpg'
-                if not cv2.imwrite(os.path.join(self.depth_dir, depth_name), depth):
-                    logger_mp.info(f"Failed to save depth image.")
-                item_data['depths'][depth_key] = os.path.join('depths', depth_name)
+        # Save only paths for images successfully written.
+        for modality, directory in (('colors', self.color_dir), ('depths', self.depth_dir)):
+            images = item_data.get(modality)
+            if not images:
+                continue
+            paths = {}
+            for key, image in images.items():
+                name = f'{str(idx).zfill(6)}_{key}.jpg'
+                path = os.path.join(directory, name)
+                if cv2.imwrite(path, image):
+                    paths[key] = os.path.join(modality, name)
+                else:
+                    logger_mp.warning(f"Failed to save {modality} image: {path}")
+            item_data[modality] = paths
 
         # Save audios
         if audios:
