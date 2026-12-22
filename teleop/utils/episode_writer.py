@@ -127,11 +127,15 @@ class EpisodeWriter():
         return True  # Return True if the episode is successfully created
         
     def add_item(self, colors, depths=None, states=None, actions=None, tactiles=None, audios=None, sim_state=None):
-        # Increment the item ID
+        """Queue a sample with its arrival time in seconds since the episode's first sample."""
+        now = time.perf_counter()
         self.item_id += 1
-        # Create the item data dictionary
+        if self.item_id == 0:
+            self._first_item_time = now
+
         item_data = {
             'idx': self.item_id,
+            'timestamp': now - self._first_item_time,
             'colors': colors,
             'depths': depths,
             'states': states,
