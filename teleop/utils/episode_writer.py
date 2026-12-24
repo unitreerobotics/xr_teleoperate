@@ -189,11 +189,12 @@ class EpisodeWriter():
                 np.save(os.path.join(self.audio_dir, audio_name), audio.astype(np.int16))
                 item_data['audios'][mic] = os.path.join('audios', audio_name)
 
-        # Update episode data
+        # Serialize before writing a separator so a skipped item leaves valid JSON.
+        serialized = json.dumps(item_data, ensure_ascii=False, indent=4)
         with open(self.json_path, "a", encoding="utf-8") as f:
             if not self.first_item:
                 f.write(",\n")
-            f.write(json.dumps(item_data, ensure_ascii=False, indent=4))
+            f.write(serialized)
             self.first_item = False
 
         # Log data if necessary
