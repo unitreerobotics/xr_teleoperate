@@ -1,4 +1,5 @@
 import os
+import re
 import cv2
 import json
 import datetime
@@ -41,12 +42,15 @@ class EpisodeWriter():
         self.item_id = -1
         self.episode_id = -1
         if os.path.exists(self.task_dir):
-            episode_dirs = [episode_dir for episode_dir in os.listdir(self.task_dir) if 'episode_' in episode_dir and not episode_dir.endswith('.zip')]
-            episode_last = sorted(episode_dirs)[-1] if len(episode_dirs) > 0 else None
-            self.episode_id = 0 if episode_last is None else int(episode_last.split('_')[-1])
+            self.episode_id = 0
+            with os.scandir(self.task_dir) as entries:
+                for entry in entries:
+                    match = re.fullmatch(r"episode_([0-9]+)", entry.name)
+                    if match and entry.is_dir():
+                        self.episode_id = max(self.episode_id, int(match.group(1)))
             logger_mp.info(f"==> task_dir directory already exist, now self.episode_id is:{self.episode_id}\n")
         else:
-            os.makedirs(self.task_dir)
+            os.makedirs(self.task_dir, exist_ok=True)
             logger_mp.info(f"==> episode directory does not exist, now create one.\n")
         self.data_info()
 
@@ -101,14 +105,21 @@ class EpisodeWriter():
 
         # Reset episode-related data and create necessary directories
         self.item_id = -1
-        self.episode_id = self.episode_id + 1
-        
-        self.episode_dir = os.path.join(self.task_dir, f"episode_{str(self.episode_id).zfill(4)}")
+        # Reserve the directory before opening data.json. Another writer may
+        # have taken the next ID since the task directory was scanned.
+        while True:
+            self.episode_id += 1
+            self.episode_dir = os.path.join(self.task_dir, f"episode_{self.episode_id:04d}")
+            try:
+                os.mkdir(self.episode_dir)
+                break
+            except FileExistsError:
+                continue
+
         self.color_dir = os.path.join(self.episode_dir, 'colors')
         self.depth_dir = os.path.join(self.episode_dir, 'depths')
         self.audio_dir = os.path.join(self.episode_dir, 'audios')
         self.json_path = os.path.join(self.episode_dir, 'data.json')
-        os.makedirs(self.episode_dir, exist_ok=True)
         os.makedirs(self.color_dir, exist_ok=True)
         os.makedirs(self.depth_dir, exist_ok=True)
         os.makedirs(self.audio_dir, exist_ok=True)
