@@ -1,3 +1,5 @@
+from copy import copy
+
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -13,7 +15,7 @@ class WeightedMovingFilter:
 
     def _apply_filter(self):
         if len(self._data_queue) < self._window_size:
-            return self._data_queue[-1]
+            return copy(self._data_queue[-1])
 
         data_array = np.array(self._data_queue)
         return np.sum(data_array * self._weights[::-1, None], axis=0)
@@ -27,7 +29,8 @@ class WeightedMovingFilter:
         if len(self._data_queue) >= self._window_size:
             self._data_queue.pop(0)
 
-        self._data_queue.append(new_data)
+        # Callers can reuse their input buffer between samples.
+        self._data_queue.append(copy(new_data))
         self._filtered_data = self._apply_filter()
 
     @property
