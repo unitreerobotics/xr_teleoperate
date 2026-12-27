@@ -54,6 +54,7 @@ class EpisodeWriter():
         # Initialize the queue and worker thread
         self.item_data_queue = Queue(-1)
         self.stop_worker = False
+        self._save_error = None
         self.need_save = False  # Flag to indicate when save_episode is triggered
         self.worker_thread = Thread(target=self.process_queue)
         self.worker_thread.start()
@@ -61,6 +62,8 @@ class EpisodeWriter():
         logger_mp.info("==> EpisodeWriter initialized successfully.\n")
     
     def is_ready(self):
+        if self._save_error is not None:
+            raise RuntimeError(f"Failed to save episode to {self.json_path}") from self._save_error
         return self.is_available
 
     def data_info(self, version='1.0.0', date=None, author=None):
@@ -95,7 +98,7 @@ class EpisodeWriter():
         Note:
             Once successfully created, this function will only be available again after save_episode complete its save task.
         """
-        if not self.is_available:
+        if not self.is_ready():
             logger_mp.info("==> The class is currently unavailable for new operations. Please wait until ongoing tasks are completed.")
             return False  # Return False if the class is unavailable
 
@@ -158,7 +161,7 @@ class EpisodeWriter():
         
             # Check if save_episode was triggered
             if self.need_save and self.item_data_queue.empty():
-                self._save_episode()
+                self._finish_episode()
 
     def _process_item_data(self, item_data):
         idx = item_data['idx']
@@ -206,8 +209,17 @@ class EpisodeWriter():
         """
         Trigger the save operation. This sets the save flag, and the process_queue thread will handle it.
         """
+        if self.is_ready():
+            return
         self.need_save = True  # Set the save flag
         logger_mp.info(f"==> Episode saved start...")
+
+    def _finish_episode(self):
+        try:
+            self._save_episode()
+        except Exception as exc:
+            self.need_save = False
+            self._save_error = exc
 
     def _save_episode(self):
         """
@@ -224,10 +236,10 @@ class EpisodeWriter():
         """
         Stop the worker thread and ensure all tasks are completed.
         """
-        self.item_data_queue.join()
-        if not self.is_available:  # If self.is_available is False, it means there is still data not saved.
-            self.save_episode()
-        while not self.is_available:
-            time.sleep(0.01)
+        # The worker drains queued samples before exiting. Once joined it can no
+        # longer race this final write or leave close waiting on a failed save.
         self.stop_worker = True
         self.worker_thread.join()
+        if not self.is_ready():
+            self._finish_episode()
+            self.is_ready()
